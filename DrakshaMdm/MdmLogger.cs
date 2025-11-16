@@ -14,6 +14,8 @@ namespace DrakshaMdm
         private static readonly string LogDirectory = ConfigurationManager.AppSettings["MdmLogDirectory"];
         private static readonly string LogFilePath = Path.Combine(LogDirectory, ConfigurationManager.AppSettings["LogFileName"]);
         private static readonly object LockObject = new object();
+        private const long MaxLogSizeBytes = 1 * 1024 * 1024; // 1 MB
+
 
         static MdmLogger()
         {
@@ -54,6 +56,7 @@ namespace DrakshaMdm
             {
                 lock (LockObject)
                 {
+                    RotateLogIfNeeded();
                     File.AppendAllText(LogFilePath, logLine);
                 }
             }
@@ -66,6 +69,41 @@ namespace DrakshaMdm
 
                     EventLog.WriteEntry(ConfigurationManager.AppSettings["EventLogName"],
                         $"Failed to write to log file: {ex.Message}\nOriginal: {logLine}",
+                        EventLogEntryType.Error);
+                }
+                catch { }
+            }
+        }
+
+        private static void RotateLogIfNeeded()
+        {
+            try
+            {
+                FileInfo fi = new FileInfo(LogFilePath);
+                if (!fi.Exists) return;
+
+                if (fi.Length < MaxLogSizeBytes) return;
+
+                string timestamp = DateTime.Now.ToString("yyyyMMdd_HHmmss");
+
+                string rotatedFile = Path.Combine(
+                    LogDirectory,
+                    $"{Path.GetFileNameWithoutExtension(LogFilePath)}_{timestamp}{Path.GetExtension(LogFilePath)}"
+                );
+
+                File.Move(LogFilePath, rotatedFile);
+            }
+            catch (Exception ex)
+            {
+                try
+                {
+                    string source = ConfigurationManager.AppSettings["EventLogName"];
+
+                    if (!EventLog.SourceExists(source))
+                        EventLog.CreateEventSource(source, "Application");
+
+                    EventLog.WriteEntry(source,
+                        $"Log rotation failed: {ex.Message}",
                         EventLogEntryType.Error);
                 }
                 catch { }
